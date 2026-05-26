@@ -1,0 +1,291 @@
+openapi: 3.1.0
+info:
+  title: Peace Elite Account Trading API
+  version: 1.0.0
+  description: Backend API for a first-version Peace Elite account trading marketplace with mock escrow payments.
+servers:
+  - url: http://localhost:8000/api/v1
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Buyer }
+        email: { type: string, example: buyer@example.com }
+        is_admin: { type: boolean, example: false }
+        status: { type: string, enum: [active, disabled], example: active }
+        credit_score: { type: integer, example: 100 }
+    Listing:
+      type: object
+      properties:
+        id: { type: integer, example: 10 }
+        seller_id: { type: integer, example: 2 }
+        title: { type: string, example: 王牌高信誉和平精英账号 }
+        server: { type: string, example: qq }
+        rank: { type: string, example: 超级王牌 }
+        price: { type: string, example: "688.88" }
+        real_name_status: { type: string, example: verified }
+        second_real_name_available: { type: boolean, example: true }
+        highlight_tags:
+          type: array
+          items: { type: string }
+          example: [车皮, 满级枪, 可二次实名]
+        description: { type: string, example: 平台担保交易，账号资料下单后交付。 }
+        status:
+          type: string
+          enum: [draft, pending_review, approved, rejected, delisted, sold]
+    Order:
+      type: object
+      properties:
+        id: { type: integer, example: 50 }
+        account_listing_id: { type: integer, example: 10 }
+        buyer_id: { type: integer, example: 3 }
+        seller_id: { type: integer, example: 2 }
+        amount: { type: string, example: "688.88" }
+        status:
+          type: string
+          enum: [created, paid_mock, delivered, completed, disputed, resolved_refund, resolved_release, cancelled]
+    Error:
+      type: object
+      properties:
+        message: { type: string, example: Forbidden. }
+paths:
+  /auth/register:
+    post:
+      security: []
+      summary: Register a normal user and issue an API token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, password_confirmation]
+              properties:
+                name: { type: string, example: Buyer }
+                email: { type: string, example: buyer@example.com }
+                password: { type: string, example: password123 }
+                password_confirmation: { type: string, example: password123 }
+      responses:
+        "201":
+          description: User registered.
+        "422":
+          description: Validation error.
+  /auth/login:
+    post:
+      security: []
+      summary: Login and issue an API token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: buyer@example.com }
+                password: { type: string, example: password123 }
+      responses:
+        "200":
+          description: Login succeeded.
+        "422":
+          description: Invalid credentials.
+  /auth/logout:
+    post:
+      summary: Revoke the current API token.
+      responses:
+        "200": { description: Token revoked. }
+        "401": { description: Missing or invalid bearer token. }
+  /me:
+    get:
+      summary: Return the current authenticated user.
+      responses:
+        "200": { description: Current user. }
+        "401": { description: Missing or invalid bearer token. }
+  /listings:
+    get:
+      security: []
+      summary: List approved account listings.
+      parameters:
+        - { name: server, in: query, schema: { type: string } }
+        - { name: rank, in: query, schema: { type: string } }
+        - { name: real_name_status, in: query, schema: { type: string } }
+        - { name: min_price, in: query, schema: { type: number } }
+        - { name: max_price, in: query, schema: { type: number } }
+      responses:
+        "200": { description: Approved listings only. }
+    post:
+      summary: Create a draft listing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Listing"
+      responses:
+        "201": { description: Draft listing created. }
+        "401": { description: Missing or invalid bearer token. }
+  /listings/{id}:
+    get:
+      security: []
+      summary: Show one approved listing.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Approved listing. }
+        "404": { description: Listing not approved or not found. }
+    put:
+      summary: Update an owned draft or rejected listing.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Listing updated. }
+        "403": { description: User does not own listing. }
+        "422": { description: Listing cannot be edited from current state. }
+  /listings/{id}/submit-review:
+    post:
+      summary: Submit an owned draft or rejected listing for admin review.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Listing moved to pending_review. }
+        "403": { description: User does not own listing. }
+        "422": { description: Invalid status transition. }
+  /listings/{id}/images:
+    post:
+      summary: Attach an image URL to an owned listing.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, example: https://example.com/listing.jpg }
+                sort_order: { type: integer, example: 0 }
+      responses:
+        "201": { description: Image created. }
+  /orders:
+    get:
+      summary: List orders where current user is buyer or seller.
+      responses:
+        "200": { description: User orders. }
+    post:
+      summary: Create an order for an approved listing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [listing_id]
+              properties:
+                listing_id: { type: integer, example: 10 }
+      responses:
+        "201": { description: Created escrow order. }
+        "422": { description: Listing unavailable or buyer is seller. }
+  /orders/{id}:
+    get:
+      summary: Show an order to its buyer, seller, or admin.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Order with delivery when available. }
+        "403": { description: Not a participant. }
+  /orders/{id}/mock-pay:
+    post:
+      summary: Simulate escrow payment for a created order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Order moved to paid_mock. }
+        "422": { description: Invalid status transition. }
+  /orders/{id}/delivery:
+    post:
+      summary: Seller delivers masked and sensitive account credentials after mock payment.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [masked_account, secret_payload]
+              properties:
+                masked_account: { type: string, example: wx_****_peace }
+                secret_payload: { type: string, example: login=user@example.com password=secret }
+      responses:
+        "201": { description: Delivery created and order moved to delivered. }
+        "422": { description: Order is not paid. }
+  /orders/{id}/confirm:
+    post:
+      summary: Buyer confirms delivery and completes the order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Order completed and listing marked sold. }
+        "422": { description: Order is not delivered. }
+  /orders/{id}/dispute:
+    post:
+      summary: Buyer or seller opens a dispute for a paid or delivered order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "201": { description: Dispute opened. }
+        "422": { description: Order is not disputable. }
+  /admin/listings/pending:
+    get:
+      summary: Admin lists listings waiting for review.
+      responses:
+        "200": { description: Pending listings. }
+        "403": { description: Not an admin. }
+  /admin/listings/{id}/approve:
+    post:
+      summary: Admin approves a pending listing.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Listing approved. }
+  /admin/listings/{id}/reject:
+    post:
+      summary: Admin rejects a pending listing with a review note.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Listing rejected. }
+  /admin/orders:
+    get:
+      summary: Admin lists all orders.
+      responses:
+        "200": { description: All orders. }
+  /admin/disputes/{id}/resolve:
+    post:
+      summary: Admin resolves an open dispute as refund or release.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Dispute and order resolved. }
+  /admin/users:
+    get:
+      summary: Admin lists users.
+      responses:
+        "200": { description: Users. }
+  /admin/users/{id}/disable:
+    post:
+      summary: Admin disables a non-admin user.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: User disabled. }
+        "422": { description: Admin users cannot be disabled. }
